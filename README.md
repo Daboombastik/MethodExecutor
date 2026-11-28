@@ -34,6 +34,16 @@ Inspired by [this Habr article](https://habr.com/en/companies/rostelecom/article
 
 `Req` is the method's single argument. Pack several arguments into a `record`.
 
+The whole library is one class. Its functional interfaces are nested: `MethodExecutor.Around`,
+`MethodExecutor.ThrowingFunction` and `MethodExecutor.ThrowingConsumer`. Lambdas never need them spelled out.
+When you do declare one, for example a reusable layer, import it directly:
+
+```java
+import io.github.daboombastik.executor.MethodExecutor.Around;
+
+Around<Long, User> timing = (inner, id) -> ...;
+```
+
 ## Layers: why order matters
 
 `around`, `onErrorReturn` and `onErrorMap` put a **new layer on top of everything configured so far**.

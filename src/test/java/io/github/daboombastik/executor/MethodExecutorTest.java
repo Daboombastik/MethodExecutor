@@ -1,5 +1,7 @@
 package io.github.daboombastik.executor;
 
+import io.github.daboombastik.executor.MethodExecutor.Around;
+import io.github.daboombastik.executor.MethodExecutor.ThrowingFunction;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;

@@ -262,4 +262,86 @@ public final class MethodExecutor<Req, Resp> {
     private static <T extends Throwable> RuntimeException sneakyThrow(Throwable t) throws T {
         throw (T) t;
     }
+
+    // ---------------------------------------------------------------- nested types
+
+    /**
+     * A layer put around a {@link MethodExecutor} with {@link MethodExecutor#around(Around)}.
+     *
+     * <p>It receives the inner layer as a function plus the request, and decides whether,
+     * when and how many times to call it, and what to return:
+     * <pre>{@code
+     * MethodExecutor.Around<String, User> timing = (inner, id) -> {
+     *     long start = System.nanoTime();
+     *     try {
+     *         return inner.apply(id);
+     *     } finally {
+     *         log.info("took {} µs", (System.nanoTime() - start) / 1_000);
+     *     }
+     * };
+     * }</pre>
+     *
+     * <p>Because this is a functional interface, any retry, cache or circuit-breaker library
+     * plugs in with a one-line lambda, without a dependency in either direction:
+     * <pre>{@code
+     * executor.around((inner, id) -> retry.call(() -> inner.apply(id)))
+     *         .around((inner, id) -> cache.get(id, inner::apply));
+     * }</pre>
+     *
+     * @param <Req> the request type
+     * @param <Resp> the response type
+     */
+    @FunctionalInterface
+    public interface Around<Req, Resp> {
+
+        /**
+         * Runs this layer.
+         *
+         * @param inner the inner layer; call it zero, one or several times
+         * @param req the request
+         * @return the response
+         * @throws Exception any exception, checked or not; it propagates unchanged
+         */
+        Resp apply(ThrowingFunction<Req, Resp> inner, Req req) throws Exception;
+    }
+
+    /**
+     * A {@link java.util.function.Function} that may throw a checked exception,
+     * so that methods like {@code repo::load} with {@code throws IOException} can be used directly.
+     *
+     * <p>An existing {@code Function} can be adapted with a method reference: {@code fn::apply}.
+     *
+     * @param <T> the argument type
+     * @param <R> the result type
+     */
+    @FunctionalInterface
+    public interface ThrowingFunction<T, R> {
+
+        /**
+         * Applies this function.
+         *
+         * @param t the argument
+         * @return the result
+         * @throws Exception any exception, checked or not
+         */
+        R apply(T t) throws Exception;
+    }
+
+    /**
+     * A {@link java.util.function.Consumer} that may throw a checked exception.
+     * Used by {@link MethodExecutor#ofVoid(ThrowingConsumer)} for void methods.
+     *
+     * @param <T> the argument type
+     */
+    @FunctionalInterface
+    public interface ThrowingConsumer<T> {
+
+        /**
+         * Performs this operation.
+         *
+         * @param t the argument
+         * @throws Exception any exception, checked or not
+         */
+        void accept(T t) throws Exception;
+    }
 }
