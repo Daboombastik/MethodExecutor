@@ -22,26 +22,26 @@ Inspired by [this Habr article](https://habr.com/en/companies/rostelecom/article
 
 | Method | What it does |
 |---|---|
-| `of(fn)` | Wraps a method `Req -> Resp`. It may throw checked exceptions. |
-| `ofVoid(fn)` | Wraps a void method. The executor returns `null` (`Resp = Void`). |
-| `before(req -> …)` | Sees the request before the call. |
-| `after(resp -> …)` | Sees the response after a successful call. |
-| `around((inner, req) -> …)` | Controls the call itself: skip it, repeat it, change the request or the response. |
+| `of(fn)` | Wraps a method `T -> R`. It may throw checked exceptions. |
+| `ofVoid(fn)` | Wraps a void method. The executor returns `null` (`R = Void`). |
+| `before(arg -> …)` | Sees the argument before the call. |
+| `after(result -> …)` | Sees the result after a successful call. |
+| `around((inner, arg) -> …)` | Controls the call itself: skip it, repeat it, change the argument or the result. |
 | `onError(e -> …)` | **Observes** an exception. It always propagates afterwards. |
-| `onErrorReturn(Type.class, (req, e) -> fallback)` | **Recovers**: returns a fallback response instead. |
-| `onErrorMap(Type.class, (req, e) -> newException)` | **Translates** the exception into another one, checked or not. |
-| `execute(req)` | Runs the chain. |
+| `onErrorReturn(Type.class, (arg, e) -> fallback)` | **Recovers**: returns a fallback result instead. |
+| `onErrorMap(Type.class, (arg, e) -> newException)` | **Translates** the exception into another one, checked or not. |
+| `execute(arg)` | Runs the chain. |
 
-`Req` is the method's single argument. Pack several arguments into a `record`.
+`T` is the type of the method's single argument, `R` its result type. Pack several arguments into a `record`.
 
-The whole library is one class. Its functional interfaces are nested: `MethodExecutor.Around`,
+The whole library is one class. Its functional interfaces are nested: `MethodExecutor.AroundFunction`,
 `MethodExecutor.ThrowingFunction` and `MethodExecutor.ThrowingConsumer`. Lambdas never need them spelled out.
 When you do declare one, for example a reusable layer, import it directly:
 
 ```java
-import io.github.daboombastik.executor.MethodExecutor.Around;
+import io.github.daboombastik.executor.MethodExecutor.AroundFunction;
 
-Around<Long, User> timing = (inner, id) -> ...;
+AroundFunction<Long, User> timing = (inner, id) -> ...;
 ```
 
 ## Layers: why order matters
@@ -51,10 +51,10 @@ Interceptors added before such a call run inside the layer, and interceptors add
 
 ```java
 MethodExecutor.of(client::fetch)
-        .before(req -> log.debug("attempt"))   // inside: runs on every attempt
+        .before(arg -> log.debug("attempt"))   // inside: runs on every attempt
         .around(retryLayer)
-        .before(req -> log.info("request"))    // outside: runs once per call
-        .after(resp -> log.info("response"));
+        .before(arg -> log.info("request"))    // outside: runs once per call
+        .after(result -> log.info("response"));
 ```
 
 ```
@@ -71,10 +71,10 @@ Every recipe is a plain `around` lambda, so you don't need extra modules.
 **Timing**
 
 ```java
-.around((inner, req) -> {
+.around((inner, arg) -> {
     long start = System.nanoTime();
     try {
-        return inner.apply(req);
+        return inner.apply(arg);
     } finally {
         log.info("took {} µs", (System.nanoTime() - start) / 1_000);
     }
@@ -91,7 +91,7 @@ Every recipe is a plain `around` lambda, so you don't need extra modules.
 **Short-circuit**
 
 ```java
-.around((inner, req) -> featureFlags.enabled() ? inner.apply(req) : Response.disabled())
+.around((inner, arg) -> featureFlags.enabled() ? inner.apply(arg) : Response.disabled())
 ```
 
 ## Checked exceptions

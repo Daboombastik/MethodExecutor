@@ -20,8 +20,8 @@ import java.util.function.Consumer;
  * User user = findUser.execute(42L);
  * }</pre>
  *
- * <p>{@code Req} is the type of the method's only argument (pack several arguments
- * in a record), {@code Resp} is its return type ({@link Void} for void methods,
+ * <p>{@code T} is the type of the method's only argument (pack several arguments
+ * in a record), {@code R} is its return type ({@link Void} for void methods,
  * see {@link #ofVoid(ThrowingConsumer)}).
  *
  * <p>Every configuration method returns a <b>new</b> executor and leaves {@code this}
@@ -44,7 +44,7 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>{@link #onError} <b>observes</b>: the exception always propagates afterwards.
  *       It does not create a layer.</li>
- *   <li>{@link #onErrorReturn} <b>recovers</b> with a fallback response.</li>
+ *   <li>{@link #onErrorReturn} <b>recovers</b> with a fallback result.</li>
  *   <li>{@link #onErrorMap} <b>translates</b> the exception into another one.</li>
  * </ul>
  * {@code onError} listeners added <i>before</i> an {@code onErrorReturn} see the exception
@@ -61,23 +61,23 @@ import java.util.function.Consumer;
  * A built executor is immutable, so {@link #execute} may be called from several threads
  * concurrently, as long as the interceptors themselves are thread-safe.
  *
- * @param <Req> the request type
- * @param <Resp> the response type
+ * @param <T> the argument type
+ * @param <R> the result type
  */
-public final class MethodExecutor<Req, Resp> {
+public final class MethodExecutor<T, R> {
 
-    private final ThrowingFunction<Req, Resp> method;
-    private final List<Consumer<? super Req>> before;
-    private final List<Consumer<? super Resp>> after;
+    private final ThrowingFunction<T, R> method;
+    private final List<Consumer<? super T>> before;
+    private final List<Consumer<? super R>> after;
     private final List<Consumer<? super Throwable>> onError;
 
-    private MethodExecutor(ThrowingFunction<Req, Resp> method) {
+    private MethodExecutor(ThrowingFunction<T, R> method) {
         this(method, List.of(), List.of(), List.of());
     }
 
-    private MethodExecutor(ThrowingFunction<Req, Resp> method,
-                           List<Consumer<? super Req>> before,
-                           List<Consumer<? super Resp>> after,
+    private MethodExecutor(ThrowingFunction<T, R> method,
+                           List<Consumer<? super T>> before,
+                           List<Consumer<? super R>> after,
                            List<Consumer<? super Throwable>> onError) {
         this.method = Objects.requireNonNull(method, "method");
         this.before = List.copyOf(before);
@@ -91,11 +91,11 @@ public final class MethodExecutor<Req, Resp> {
      * Wraps a method that returns a value. A plain {@code Function} can be passed as {@code fn::apply}.
      *
      * @param method the method to wrap
-     * @param <Req> the request type
-     * @param <Resp> the response type
+     * @param <T> the argument type
+     * @param <R> the result type
      * @return a new executor without interceptors
      */
-    public static <Req, Resp> MethodExecutor<Req, Resp> of(ThrowingFunction<Req, Resp> method) {
+    public static <T, R> MethodExecutor<T, R> of(ThrowingFunction<T, R> method) {
         return new MethodExecutor<>(method);
     }
 
@@ -103,13 +103,13 @@ public final class MethodExecutor<Req, Resp> {
      * Wraps a void method: the resulting executor always returns {@code null}.
      *
      * @param method the method to wrap
-     * @param <Req> the request type
+     * @param <T> the argument type
      * @return a new executor without interceptors
      */
-    public static <Req> MethodExecutor<Req, Void> ofVoid(ThrowingConsumer<Req> method) {
+    public static <T> MethodExecutor<T, Void> ofVoid(ThrowingConsumer<T> method) {
         Objects.requireNonNull(method, "method");
-        return new MethodExecutor<>(req -> {
-            method.accept(req);
+        return new MethodExecutor<>(arg -> {
+            method.accept(arg);
             return null;
         });
     }
@@ -117,40 +117,40 @@ public final class MethodExecutor<Req, Resp> {
     // ---------------------------------------------------------------- interceptors
 
     /**
-     * Runs {@code interceptor} on the request before the method, in insertion order.
+     * Runs {@code interceptor} on the argument before the method, in insertion order.
      *
-     * @param interceptor sees the request
+     * @param interceptor sees the argument
      * @return a new executor
      */
-    public MethodExecutor<Req, Resp> before(Consumer<? super Req> interceptor) {
+    public MethodExecutor<T, R> before(Consumer<? super T> interceptor) {
         return new MethodExecutor<>(method, with(before, interceptor), after, onError);
     }
 
     /**
-     * Runs {@code interceptor} on the response after a successful call, in insertion order.
+     * Runs {@code interceptor} on the result after a successful call, in insertion order.
      *
-     * @param interceptor sees the response
+     * @param interceptor sees the result
      * @return a new executor
      */
-    public MethodExecutor<Req, Resp> after(Consumer<? super Resp> interceptor) {
+    public MethodExecutor<T, R> after(Consumer<? super R> interceptor) {
         return new MethodExecutor<>(method, before, with(after, interceptor), onError);
     }
 
     /**
      * Puts {@code around} on top of the whole current executor as a new outer layer
-     * (see the class docs). It receives the inner layer as a function plus the request,
+     * (see the class docs). It receives the inner layer as a function plus the argument,
      * and decides whether, when and how many times to call it, and what to return.
      *
      * <p>{@link #before} and {@link #after} are special cases of this method. Use them
-     * when you only need to look at the request or response, not to control the call.
+     * when you only need to look at the argument or result, not to control the call.
      *
      * @param around the new outer layer
      * @return a new executor
      */
-    public MethodExecutor<Req, Resp> around(Around<Req, Resp> around) {
+    public MethodExecutor<T, R> around(AroundFunction<T, R> around) {
         Objects.requireNonNull(around, "around");
-        ThrowingFunction<Req, Resp> inner = this::execute;
-        return new MethodExecutor<>(req -> around.apply(inner, req));
+        ThrowingFunction<T, R> inner = this::execute;
+        return new MethodExecutor<>(arg -> around.apply(inner, arg));
     }
 
     // ---------------------------------------------------------------- errors
@@ -163,7 +163,7 @@ public final class MethodExecutor<Req, Resp> {
      * @param listener sees the exception; cannot stop it
      * @return a new executor
      */
-    public MethodExecutor<Req, Resp> onError(Consumer<? super Throwable> listener) {
+    public MethodExecutor<T, R> onError(Consumer<? super Throwable> listener) {
         return new MethodExecutor<>(method, before, after, with(onError, listener));
     }
 
@@ -172,20 +172,20 @@ public final class MethodExecutor<Req, Resp> {
      * {@code fallback}'s result instead. Exceptions of other types propagate unchanged.
      *
      * @param type the exception type to recover from
-     * @param fallback computes the response from the request and the exception
+     * @param fallback computes the result from the argument and the exception
      * @param <E> the exception type
      * @return a new executor with a new outer layer
      */
-    public <E extends Throwable> MethodExecutor<Req, Resp> onErrorReturn(
-            Class<E> type, BiFunction<? super Req, ? super E, ? extends Resp> fallback) {
+    public <E extends Throwable> MethodExecutor<T, R> onErrorReturn(
+            Class<E> type, BiFunction<? super T, ? super E, ? extends R> fallback) {
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(fallback, "fallback");
-        return around((inner, req) -> {
+        return around((inner, arg) -> {
             try {
-                return inner.apply(req);
+                return inner.apply(arg);
             } catch (Throwable t) {
                 if (type.isInstance(t)) {
-                    return fallback.apply(req, type.cast(t));
+                    return fallback.apply(arg, type.cast(t));
                 }
                 throw sneakyThrow(t);
             }
@@ -199,20 +199,20 @@ public final class MethodExecutor<Req, Resp> {
      * Exceptions of other types propagate unchanged.
      *
      * @param type the exception type to translate
-     * @param mapper creates the new exception from the request and the original one
+     * @param mapper creates the new exception from the argument and the original one
      * @param <E> the exception type
      * @return a new executor with a new outer layer
      */
-    public <E extends Throwable> MethodExecutor<Req, Resp> onErrorMap(
-            Class<E> type, BiFunction<? super Req, ? super E, ? extends Throwable> mapper) {
+    public <E extends Throwable> MethodExecutor<T, R> onErrorMap(
+            Class<E> type, BiFunction<? super T, ? super E, ? extends Throwable> mapper) {
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(mapper, "mapper");
-        return around((inner, req) -> {
+        return around((inner, arg) -> {
             try {
-                return inner.apply(req);
+                return inner.apply(arg);
             } catch (Throwable t) {
                 if (type.isInstance(t)) {
-                    Throwable mapped = mapper.apply(req, type.cast(t));
+                    Throwable mapped = mapper.apply(arg, type.cast(t));
                     throw sneakyThrow(mapped != null ? mapped : t);
                 }
                 throw sneakyThrow(t);
@@ -226,15 +226,15 @@ public final class MethodExecutor<Req, Resp> {
      * Runs the chain. Any exception, checked or not, is rethrown as the same instance
      * (see "Checked exceptions" in the class docs).
      *
-     * @param req the request
-     * @return the response
+     * @param arg the argument
+     * @return the result
      */
-    public Resp execute(Req req) {
+    public R execute(T arg) {
         try {
-            before.forEach(c -> c.accept(req));
-            Resp resp = method.apply(req);
-            after.forEach(c -> c.accept(resp));
-            return resp;
+            before.forEach(c -> c.accept(arg));
+            R result = method.apply(arg);
+            after.forEach(c -> c.accept(result));
+            return result;
         } catch (Throwable t) {
             for (Consumer<? super Throwable> listener : onError) {
                 try {
@@ -266,12 +266,15 @@ public final class MethodExecutor<Req, Resp> {
     // ---------------------------------------------------------------- nested types
 
     /**
-     * A layer put around a {@link MethodExecutor} with {@link MethodExecutor#around(Around)}.
+     * A layer put around a {@link MethodExecutor} with {@link MethodExecutor#around(AroundFunction)}.
      *
-     * <p>It receives the inner layer as a function plus the request, and decides whether,
+     * <p>Structurally this is a {@link java.util.function.BiFunction} that may throw:
+     * {@code (inner, arg) -> result}, where {@code inner} is the rest of the chain.
+     *
+     * <p>It receives the inner layer as a function plus the argument, and decides whether,
      * when and how many times to call it, and what to return:
      * <pre>{@code
-     * MethodExecutor.Around<String, User> timing = (inner, id) -> {
+     * MethodExecutor.AroundFunction<String, User> timing = (inner, id) -> {
      *     long start = System.nanoTime();
      *     try {
      *         return inner.apply(id);
@@ -288,21 +291,21 @@ public final class MethodExecutor<Req, Resp> {
      *         .around((inner, id) -> cache.get(id, inner::apply));
      * }</pre>
      *
-     * @param <Req> the request type
-     * @param <Resp> the response type
+     * @param <T> the argument type
+     * @param <R> the result type
      */
     @FunctionalInterface
-    public interface Around<Req, Resp> {
+    public interface AroundFunction<T, R> {
 
         /**
          * Runs this layer.
          *
          * @param inner the inner layer; call it zero, one or several times
-         * @param req the request
-         * @return the response
+         * @param arg the argument
+         * @return the result
          * @throws Exception any exception, checked or not; it propagates unchanged
          */
-        Resp apply(ThrowingFunction<Req, Resp> inner, Req req) throws Exception;
+        R apply(ThrowingFunction<T, R> inner, T arg) throws Exception;
     }
 
     /**

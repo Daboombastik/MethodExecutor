@@ -1,6 +1,6 @@
 package io.github.daboombastik.executor;
 
-import io.github.daboombastik.executor.MethodExecutor.Around;
+import io.github.daboombastik.executor.MethodExecutor.AroundFunction;
 import io.github.daboombastik.executor.MethodExecutor.ThrowingFunction;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +19,7 @@ class MethodExecutorTest {
 
     private static final ThrowingFunction<StringBuilder, StringBuilder> APPEND_STRING = sb -> sb.append("string");
 
-    private static final Around<StringBuilder, StringBuilder> WR_AP =
+    private static final AroundFunction<StringBuilder, StringBuilder> WR_AP =
             (inner, sb) -> inner.apply(sb.append("wr_")).append("_ap");
 
     private static String run(MethodExecutor<StringBuilder, StringBuilder> executor) {
@@ -139,8 +139,8 @@ class MethodExecutorTest {
         base.after(sb -> sb.append("y"));
         base.onError(t -> {});
         base.around(WR_AP);
-        base.onErrorReturn(Exception.class, (req, e) -> null);
-        base.onErrorMap(Exception.class, (req, e) -> e);
+        base.onErrorReturn(Exception.class, (arg, e) -> null);
+        base.onErrorMap(Exception.class, (arg, e) -> e);
 
         assertEquals("string", run(base));
     }
@@ -187,7 +187,7 @@ class MethodExecutorTest {
     }
 
     @Test
-    void aroundCanReplaceRequestAndResponse() {
+    void aroundCanReplaceArgumentAndResult() {
         var executor = MethodExecutor.of((String s) -> s.length())
                 .around((inner, s) -> inner.apply(s.trim()) * 100);
 
@@ -288,7 +288,7 @@ class MethodExecutorTest {
 
         var executor = MethodExecutor.<String, String>of(s -> { throw new IllegalStateException(); })
                 .onError(inner::add)
-                .onErrorReturn(IllegalStateException.class, (req, e) -> "fallback")
+                .onErrorReturn(IllegalStateException.class, (arg, e) -> "fallback")
                 .onError(outer::add);
 
         assertEquals("fallback", executor.execute("x"));
@@ -301,7 +301,7 @@ class MethodExecutorTest {
     @Test
     void onErrorReturnRecoversWithFallback() {
         var executor = MethodExecutor.of(APPEND_STRING)
-                .onErrorReturn(NullPointerException.class, (req, e) -> new StringBuilder("empty"));
+                .onErrorReturn(NullPointerException.class, (arg, e) -> new StringBuilder("empty"));
 
         assertEquals("empty", executor.execute(null).toString());
         assertEquals("string", run(executor));
@@ -319,7 +319,7 @@ class MethodExecutorTest {
     void onErrorReturnLetsOtherExceptionTypesThrough() {
         IllegalStateException boom = new IllegalStateException();
         var executor = MethodExecutor.<String, String>of(s -> { throw boom; })
-                .onErrorReturn(NullPointerException.class, (req, e) -> "fallback");
+                .onErrorReturn(NullPointerException.class, (arg, e) -> "fallback");
 
         assertSame(boom, assertThrows(IllegalStateException.class, () -> executor.execute("x")));
     }
@@ -327,7 +327,7 @@ class MethodExecutorTest {
     @Test
     void onErrorReturnCatchesSubclasses() {
         var executor = MethodExecutor.<String, String>of(s -> { throw new NumberFormatException(); })
-                .onErrorReturn(IllegalArgumentException.class, (req, e) -> "handled " + e.getClass().getSimpleName());
+                .onErrorReturn(IllegalArgumentException.class, (arg, e) -> "handled " + e.getClass().getSimpleName());
 
         assertEquals("handled NumberFormatException", executor.execute("x"));
     }
@@ -335,16 +335,16 @@ class MethodExecutorTest {
     @Test
     void innermostMatchingOnErrorReturnWins() {
         var executor = MethodExecutor.<String, String>of(s -> { throw new IllegalArgumentException(); })
-                .onErrorReturn(IllegalArgumentException.class, (req, e) -> "inner")
-                .onErrorReturn(RuntimeException.class, (req, e) -> "outer");
+                .onErrorReturn(IllegalArgumentException.class, (arg, e) -> "inner")
+                .onErrorReturn(RuntimeException.class, (arg, e) -> "outer");
 
         assertEquals("inner", executor.execute("x"));
     }
 
     @Test
-    void onErrorReturnReceivesRequestAndException() {
+    void onErrorReturnReceivesArgumentAndException() {
         var executor = MethodExecutor.<String, String>of(s -> { throw new IllegalStateException("down"); })
-                .onErrorReturn(IllegalStateException.class, (req, e) -> req + " failed: " + e.getMessage());
+                .onErrorReturn(IllegalStateException.class, (arg, e) -> arg + " failed: " + e.getMessage());
 
         assertEquals("abc failed: down", executor.execute("abc"));
     }
@@ -352,9 +352,9 @@ class MethodExecutorTest {
     @Test
     void onErrorReturnCatchesErrorsOnlyWhenAskedExplicitly() {
         var exceptionOnly = MethodExecutor.<String, String>of(s -> { throw new AssertionError(); })
-                .onErrorReturn(Exception.class, (req, e) -> "handled");
+                .onErrorReturn(Exception.class, (arg, e) -> "handled");
         var errorToo = MethodExecutor.<String, String>of(s -> { throw new AssertionError(); })
-                .onErrorReturn(Throwable.class, (req, e) -> "handled");
+                .onErrorReturn(Throwable.class, (arg, e) -> "handled");
 
         assertThrows(AssertionError.class, () -> exceptionOnly.execute("x"));
         assertEquals("handled", errorToo.execute("x"));
@@ -376,7 +376,7 @@ class MethodExecutorTest {
     void onErrorMapCanUnwrap() {
         IOException io = new IOException("disk");
         var executor = MethodExecutor.<String, String>of(s -> { throw new UncheckedIOException(io); })
-                .onErrorMap(UncheckedIOException.class, (req, e) -> e.getCause());
+                .onErrorMap(UncheckedIOException.class, (arg, e) -> e.getCause());
 
         assertSame(io, assertThrows(IOException.class, () -> executor.execute("x")));
     }
@@ -385,7 +385,7 @@ class MethodExecutorTest {
     void onErrorMapReturningNullRethrowsOriginal() {
         IllegalStateException boom = new IllegalStateException();
         var executor = MethodExecutor.<String, String>of(s -> { throw boom; })
-                .onErrorMap(IllegalStateException.class, (req, e) -> null);
+                .onErrorMap(IllegalStateException.class, (arg, e) -> null);
 
         assertSame(boom, assertThrows(IllegalStateException.class, () -> executor.execute("x")));
     }
@@ -394,7 +394,7 @@ class MethodExecutorTest {
     void onErrorMapLetsOtherExceptionTypesThrough() {
         IllegalStateException boom = new IllegalStateException();
         var executor = MethodExecutor.<String, String>of(s -> { throw boom; })
-                .onErrorMap(StorageException.class, (req, e) -> new RuntimeException(e));
+                .onErrorMap(StorageException.class, (arg, e) -> new RuntimeException(e));
 
         assertSame(boom, assertThrows(IllegalStateException.class, () -> executor.execute("x")));
     }
