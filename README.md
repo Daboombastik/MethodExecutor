@@ -81,12 +81,27 @@ Every recipe is a plain `around` lambda, so you don't need extra modules.
 })
 ```
 
-**Retry / cache from any library.** `inner` is a function, so it adapts to their APIs with a method reference:
+**Retry and cache.** `inner` is a function, so it adapts to other libraries' APIs with a lambda or a method
+reference. Two companion libraries are made for this; like this one, they have no dependencies, and none of
+the three knows about the others:
+
+- [MethodRetry](https://github.com/Daboombastik/MethodRetry): `retry.call(Callable)` with exponential backoff,
+  jitter, `retryOn` and `onRetry`;
+- [MethodCache](https://github.com/Daboombastik/MethodCache): `cache.get(key, loader)`, an LRU cache with optional
+  time-to-live that loads each missing key only once at a time.
 
 ```java
-.around((inner, id) -> retry.call(() -> inner.apply(id)))   // retry library: call(Callable)
-.around((inner, id) -> cache.get(id, inner::apply))         // cache library: get(key, loader)
+Retry retry = Retry.attempts(3).retryOn(IOException.class);
+Cache<String, String> answers = new Cache<>(500, Duration.ofHours(1));
+
+MethodExecutor<String, String> complete = MethodExecutor.of(llm::complete)
+        .around((inner, prompt) -> retry.call(() -> inner.apply(prompt)))   // inner: retries the real call
+        .around((inner, prompt) -> answers.get(prompt, inner::apply));      // outer: a hit skips retry entirely
 ```
+
+The cache is added last, so it is the outermost layer: a hit returns at once, and only a miss goes through retry.
+Other libraries plug in the same way. If their API does not accept code that throws checked exceptions,
+handle those inside the lambda.
 
 **Short-circuit**
 
